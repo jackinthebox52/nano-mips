@@ -115,11 +115,22 @@ jobs:
           fi
 
           chmod +x "$WORKSPACE/nano-mipsel"
+      
+       - name: Copy artifact to builds folder
+        run: |
+          mkdir -p builds
+          cp $WORKSPACE/nano-mipsel builds/
 
-      - name: Upload binary
-        uses: actions/upload-artifact@v4
+      - name: Commit and push build
+        uses: stefanzweifel/git-auto-commit-action@v5
         with:
-          name: nano-mipsel
-          path: ${{ env.WORKSPACE }}/nano-mipsel
-          if-no-files-found: error
-          retention-days: 30
+          commit_message: "Add build artifact"
+          file_pattern: "builds/*"
+      # - name: Upload binary
+      #   uses: actions/upload-artifact@v4
+      #   with:
+      #     name: nano-mipsel
+      #     path: ${{ env.WORKSPACE }}/nano-mipsel
+      #     if-no-files-found: error
+      #     retention-days: 30
+    
