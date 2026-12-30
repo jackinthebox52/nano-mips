@@ -41,7 +41,7 @@ jobs:
           wget -q https://ftp.gnu.org/gnu/ncurses/ncurses-6.4.tar.gz
           tar -xzf ncurses-6.4.tar.gz
 
-            - name: Configure ncurses
+        - name: Configure ncurses
         run: |
           cd "$WORKSPACE/ncurses-6.4"
           ./configure \
