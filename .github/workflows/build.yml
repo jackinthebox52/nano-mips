@@ -128,11 +128,24 @@ jobs:
           cd "$WORKSPACE/nano-7.2"
           make -j2
           cp src/nano "$WORKSPACE/nano-mipsel"
-
+      
+      - name: Patch ELF header for NAN2008
+        run: |
+          python3 -c '
+          import os, struct
+          path = os.path.join(os.environ["WORKSPACE"], "nano-mipsel")
+          with open(path, "r+b") as f:
+              f.seek(8)
+              f.write(b"\x03")
+              f.seek(0x24)
+              flags = struct.unpack("<I", f.read(4))[0] | 0x00000400
+              f.seek(0x24)
+              f.write(struct.pack("<I", flags))
+          '
       - name: Verify binary
         run: |
           file "$WORKSPACE/nano-mipsel"
-          readelf -h "$WORKSPACE/nano-mipsel"
+          readelf -h "$WORKSPACE/nano-mipsel" | tee "$WORKSPACE/elf-header.txt"
           readelf -A "$WORKSPACE/nano-mipsel" | tee "$WORKSPACE/abi-flags.txt"
           readelf -l "$WORKSPACE/nano-mipsel" > "$WORKSPACE/program-headers.txt"
 
@@ -143,6 +156,11 @@ jobs:
 
           if ! grep -qi "Soft float" "$WORKSPACE/abi-flags.txt"; then
             echo "ERROR: Binary is not soft-float."
+            exit 1
+          fi
+
+          if ! grep -q "nan2008" "$WORKSPACE/elf-header.txt"; then
+            echo "ERROR: EF_MIPS_NAN2008 flag not set."
             exit 1
           fi
 
