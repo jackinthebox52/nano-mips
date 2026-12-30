@@ -17,17 +17,24 @@ jobs:
 
     steps:
       - name: Install dependencies
-        run: |
+       run: |
           sudo apt-get update
           sudo apt-get install -y \
             build-essential \
             bzip2 \
+            xz-utils \
+            curl \
             wget \
             texinfo \
             file
-          wget -q https://toolchains.bootlin.com/downloads/releases/toolchains/mips32el/tarballs/mips32el--musl--stable-2024.05-1.tar.bz2 -O /tmp/mipsel-musl.tar.bz2
-          tar -xjf /tmp/mipsel-musl.tar.bz2 -C /tmp
-          echo "/tmp/mips32el--musl--stable-2024.05-1/bin" >> "$GITHUB_PATH"
+          BASE_URL="https://toolchains.bootlin.com/downloads/releases/toolchains/mips32el/tarballs"
+          TARBALL=$(curl -fsSL "$BASE_URL/" | grep -oE 'mips32el--musl--stable-[0-9.-]+\.tar\.(xz|bz2)' | sort -V | tail -n 1)
+          echo "Downloading $TARBALL"
+          wget -q "$BASE_URL/$TARBALL" -O "/tmp/$TARBALL"
+          tar -xf "/tmp/$TARBALL" -C /tmp
+          TOOLCHAIN_DIR=$(find /tmp -maxdepth 1 -type d -name 'mips32el--musl--stable-*' | head -n 1)
+          echo "$TOOLCHAIN_DIR/bin" >> "$GITHUB_PATH"
+
 
       - name: Prepare workspace
         run: |
