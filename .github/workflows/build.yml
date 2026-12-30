@@ -9,24 +9,25 @@ on:
       - ".github/workflows/build.yml"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-24.04
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential wget texinfo file
-          wget -q https://musl.cc/mipsel-linux-muslsf-cross.tgz -O /tmp/mipsel-muslsf.tgz
-          tar -xzf /tmp/mipsel-muslsf.tgz -C /tmp
-          echo "/tmp/mipsel-linux-muslsf-cross/bin" >> "$GITHUB_PATH"
-
+          sudo apt-get install -y \
+            build-essential \
+            bzip2 \
+            wget \
+            texinfo \
+            file
+          wget -q https://toolchains.bootlin.com/downloads/releases/toolchains/mips32el/tarballs/mips32el--musl--stable-2024.05-1.tar.bz2 -O /tmp/mipsel-musl.tar.bz2
+          tar -xjf /tmp/mipsel-musl.tar.bz2 -C /tmp
+          echo "/tmp/mips32el--musl--stable-2024.05-1/bin" >> "$GITHUB_PATH"
 
       - name: Prepare workspace
         run: |
@@ -37,15 +38,14 @@ jobs:
       - name: Download ncurses
         run: |
           cd "$WORKSPACE"
-          wget -q --tries=5 --waitretry=5 https://ftp.gnu.org/gnu/ncurses/ncurses-6.4.tar.gz
+          wget -q https://ftp.gnu.org/gnu/ncurses/ncurses-6.4.tar.gz
           tar -xzf ncurses-6.4.tar.gz
-
 
       - name: Configure ncurses
         run: |
           cd "$WORKSPACE/ncurses-6.4"
           ./configure \
-            --host=mipsel-linux-musl \
+            --host=mipsel-buildroot-linux-musl \
             --prefix="$SYSROOT" \
             --enable-static \
             --disable-shared \
@@ -57,7 +57,7 @@ jobs:
             --with-normal \
             --disable-widec \
             --with-fallbacks=linux,screen,vt100,xterm \
-            CC=mipsel-linux-gnu-gcc
+            CC=mipsel-buildroot-linux-musl-gcc
 
       - name: Compile ncurses
         run: |
@@ -87,12 +87,12 @@ jobs:
           cd "$WORKSPACE/nano-7.2"
           PKG_CONFIG_PATH="$SYSROOT/lib/pkgconfig" \
           ./configure \
-            --host=mipsel-linux-gnu \
+            --host=mipsel-buildroot-linux-musl \
             --prefix=/usr/local \
             --disable-nls \
             --disable-utf8 \
             --enable-tiny \
-            CC=mipsel-linux-gnu-gcc \
+            CC=mipsel-buildroot-linux-musl-gcc \
             CPPFLAGS="-I$SYSROOT/include/ncurses" \
             LDFLAGS="-L$SYSROOT/lib -static" \
             LIBS="-lncurses -ltinfo"
@@ -106,8 +106,9 @@ jobs:
       - name: Verify binary
         run: |
           file "$WORKSPACE/nano-mipsel"
-          mipsel-linux-gnu-readelf -h "$WORKSPACE/nano-mipsel"
-          mipsel-linux-gnu-readelf -l "$WORKSPACE/nano-mipsel" \
+          mipsel-buildroot-linux-musl-readelf -h "$WORKSPACE/nano-mipsel"
+          mipsel-buildroot-linux-musl-readelf -A "$WORKSPACE/nano-mipsel"
+          mipsel-buildroot-linux-musl-readelf -l "$WORKSPACE/nano-mipsel" \
             > "$WORKSPACE/program-headers.txt"
 
           if grep -q INTERP "$WORKSPACE/program-headers.txt"; then
@@ -117,13 +118,10 @@ jobs:
 
           chmod +x "$WORKSPACE/nano-mipsel"
 
-      - name: Copy artifact to builds folder
-        run: |
-          mkdir -p builds
-          cp "$WORKSPACE/nano-mipsel" builds/
-
-      - name: Commit and push build
-        uses: stefanzweifel/git-auto-commit-action@v5
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
         with:
-          commit_message: "Add nano-mipsel build artifact"
-          file_pattern: "builds/*"
+          name: nano-mipsel
+          path: ${{ env.WORKSPACE }}/nano-mipsel
+          if-no-files-found: error
+          retention-days: 30
