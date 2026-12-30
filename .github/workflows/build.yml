@@ -78,7 +78,7 @@ jobs:
             --without-cxx-binding \
             --with-normal \
             --disable-widec \
-            --with-fallbacks=linux,screen,vt100,xterm \
+            --with-fallbacks=linux,screen,vt100,xterm,xterm-256color \
             CC=mipsel-cc \
             AR=mipsel-ar \
             RANLIB=mipsel-ranlib
