@@ -9,15 +9,20 @@ on:
       - ".github/workflows/build.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
     runs-on: ubuntu-24.04
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+
       - name: Install dependencies
-       run: |
+        run: |
           sudo apt-get update
           sudo apt-get install -y \
             build-essential \
@@ -34,7 +39,6 @@ jobs:
           tar -xf "/tmp/$TARBALL" -C /tmp
           TOOLCHAIN_DIR=$(find /tmp -maxdepth 1 -type d -name 'mips32el--musl--stable-*' | head -n 1)
           echo "$TOOLCHAIN_DIR/bin" >> "$GITHUB_PATH"
-
 
       - name: Prepare workspace
         run: |
@@ -125,10 +129,14 @@ jobs:
 
           chmod +x "$WORKSPACE/nano-mipsel"
 
-      - name: Upload binary
-        uses: actions/upload-artifact@v4
+      - name: Copy artifact to builds folder
+        run: |
+          mkdir -p builds
+          cp "$WORKSPACE/nano-mipsel" builds/
+
+      - name: Commit and push build
+        uses: stefanzweifel/git-auto-commit-action@v5
         with:
-          name: nano-mipsel
-          path: ${{ env.WORKSPACE }}/nano-mipsel
-          if-no-files-found: error
-          retention-days: 30
+          branch: ${{ github.ref_name }}
+          commit_message: "Add build artifact"
+          file_pattern: "builds/*"
