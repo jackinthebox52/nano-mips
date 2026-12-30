@@ -9,13 +9,16 @@ on:
       - ".github/workflows/build.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
     runs-on: ubuntu-24.04
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Install dependencies
         run: |
           sudo apt-get update
@@ -115,22 +118,14 @@ jobs:
           fi
 
           chmod +x "$WORKSPACE/nano-mipsel"
-      
-       - name: Copy artifact to builds folder
+
+      - name: Copy artifact to builds folder
         run: |
           mkdir -p builds
-          cp $WORKSPACE/nano-mipsel builds/
+          cp "$WORKSPACE/nano-mipsel" builds/
 
       - name: Commit and push build
         uses: stefanzweifel/git-auto-commit-action@v5
         with:
-          commit_message: "Add build artifact"
+          commit_message: "Add nano-mipsel build artifact"
           file_pattern: "builds/*"
-      # - name: Upload binary
-      #   uses: actions/upload-artifact@v4
-      #   with:
-      #     name: nano-mipsel
-      #     path: ${{ env.WORKSPACE }}/nano-mipsel
-      #     if-no-files-found: error
-      #     retention-days: 30
-    
