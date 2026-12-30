@@ -22,14 +22,11 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            build-essential \
-            gcc-mipsel-linux-gnu \
-            g++-mipsel-linux-gnu \
-            binutils-mipsel-linux-gnu \
-            wget \
-            texinfo \
-            file
+          sudo apt-get install -y build-essential wget texinfo file
+          wget -q https://musl.cc/mipsel-linux-muslsf-cross.tgz -O /tmp/mipsel-muslsf.tgz
+          tar -xzf /tmp/mipsel-muslsf.tgz -C /tmp
+          echo "/tmp/mipsel-linux-muslsf-cross/bin" >> "$GITHUB_PATH"
+
 
       - name: Prepare workspace
         run: |
@@ -48,7 +45,7 @@ jobs:
         run: |
           cd "$WORKSPACE/ncurses-6.4"
           ./configure \
-            --host=mipsel-linux-gnu \
+            --host=mipsel-linux-musl \
             --prefix="$SYSROOT" \
             --enable-static \
             --disable-shared \
