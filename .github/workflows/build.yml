@@ -40,8 +40,9 @@ jobs:
       - name: Download ncurses
         run: |
           cd "$WORKSPACE"
-          wget -q https://ftp.gnu.org/gnu/ncurses/ncurses-6.4.tar.gz
+          wget -q --tries=5 --waitretry=5 https://gnu.org
           tar -xzf ncurses-6.4.tar.gz
+
 
       - name: Configure ncurses
         run: |
