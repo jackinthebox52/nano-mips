@@ -1,33 +1,55 @@
-
 name: Build nano for MIPS
 
 on:
   workflow_dispatch:
   push:
     branches:
-      - main
+      - dev
     paths:
       - ".github/workflows/build.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
     runs-on: ubuntu-24.04
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+
       - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
             build-essential \
-            gcc-mipsel-linux-gnu \
-            g++-mipsel-linux-gnu \
-            binutils-mipsel-linux-gnu \
+            xz-utils \
             wget \
             texinfo \
             file
+
+          wget -q https://ziglang.org/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz -O /tmp/zig.tar.xz
+          tar -xf /tmp/zig.tar.xz -C /tmp
+
+          mkdir -p /tmp/zig-bin
+          cat << 'EOF' > /tmp/zig-bin/mipsel-cc
+          #!/bin/sh
+          exec /tmp/zig-linux-x86_64-0.13.0/zig cc -target mipsel-linux-musl -mcpu=mips32r2+soft_float "$@"
+          EOF
+          cat << 'EOF' > /tmp/zig-bin/mipsel-ar
+          #!/bin/sh
+          exec /tmp/zig-linux-x86_64-0.13.0/zig ar "$@"
+          EOF
+          cat << 'EOF' > /tmp/zig-bin/mipsel-ranlib
+          #!/bin/sh
+          exec /tmp/zig-linux-x86_64-0.13.0/zig ranlib "$@"
+          EOF
+          chmod +x /tmp/zig-bin/mipsel-cc /tmp/zig-bin/mipsel-ar /tmp/zig-bin/mipsel-ranlib
+
+          echo "/tmp/zig-bin" >> "$GITHUB_PATH"
 
       - name: Prepare workspace
         run: |
@@ -45,18 +67,21 @@ jobs:
         run: |
           cd "$WORKSPACE/ncurses-6.4"
           ./configure \
-            --host=mipsel-linux-gnu \
+            --host=mipsel-linux-musl \
             --prefix="$SYSROOT" \
             --enable-static \
             --disable-shared \
+            --with-termlib \
             --disable-stripping \
             --without-debug \
             --without-tests \
             --without-cxx-binding \
             --with-normal \
             --disable-widec \
-            --with-fallbacks=linux,screen,vt100,xterm \
-            CC=mipsel-linux-gnu-gcc
+            --with-fallbacks=linux,screen,vt100,xterm,xterm-256color \
+            CC=mipsel-cc \
+            AR=mipsel-ar \
+            RANLIB=mipsel-ranlib
 
       - name: Compile ncurses
         run: |
@@ -86,39 +111,69 @@ jobs:
           cd "$WORKSPACE/nano-7.2"
           PKG_CONFIG_PATH="$SYSROOT/lib/pkgconfig" \
           ./configure \
-            --host=mipsel-linux-gnu \
+            --host=mipsel-linux-musl \
             --prefix=/usr/local \
             --disable-nls \
             --disable-utf8 \
             --enable-tiny \
-            CC=mipsel-linux-gnu-gcc \
+            CC=mipsel-cc \
+            AR=mipsel-ar \
+            RANLIB=mipsel-ranlib \
             CPPFLAGS="-I$SYSROOT/include/ncurses" \
-            LDFLAGS="-L$SYSROOT/lib -static"
+            LDFLAGS="-L$SYSROOT/lib -static" \
+            LIBS="-lncurses -ltinfo"
 
       - name: Compile nano
         run: |
           cd "$WORKSPACE/nano-7.2"
           make -j2
           cp src/nano "$WORKSPACE/nano-mipsel"
-
+      
+      - name: Patch ELF header for NAN2008
+        run: |
+          python3 -c '
+          import os, struct
+          path = os.path.join(os.environ["WORKSPACE"], "nano-mipsel")
+          with open(path, "r+b") as f:
+              f.seek(8)
+              f.write(b"\x03")
+              f.seek(0x24)
+              flags = struct.unpack("<I", f.read(4))[0] | 0x00000400
+              f.seek(0x24)
+              f.write(struct.pack("<I", flags))
+          '
       - name: Verify binary
         run: |
           file "$WORKSPACE/nano-mipsel"
-          mipsel-linux-gnu-readelf -h "$WORKSPACE/nano-mipsel"
-          mipsel-linux-gnu-readelf -l "$WORKSPACE/nano-mipsel" \
-            > "$WORKSPACE/program-headers.txt"
+          readelf -h "$WORKSPACE/nano-mipsel" | tee "$WORKSPACE/elf-header.txt"
+          readelf -A "$WORKSPACE/nano-mipsel" | tee "$WORKSPACE/abi-flags.txt"
+          readelf -l "$WORKSPACE/nano-mipsel" > "$WORKSPACE/program-headers.txt"
 
           if grep -q INTERP "$WORKSPACE/program-headers.txt"; then
             echo "ERROR: Binary requires a dynamic interpreter."
             exit 1
           fi
 
+          if ! grep -qi "Soft float" "$WORKSPACE/abi-flags.txt"; then
+            echo "ERROR: Binary is not soft-float."
+            exit 1
+          fi
+
+          if ! grep -q "nan2008" "$WORKSPACE/elf-header.txt"; then
+            echo "ERROR: EF_MIPS_NAN2008 flag not set."
+            exit 1
+          fi
+
           chmod +x "$WORKSPACE/nano-mipsel"
 
-      - name: Upload binary
-        uses: actions/upload-artifact@v4
+      - name: Copy artifact to builds folder
+        run: |
+          mkdir -p builds
+          cp "$WORKSPACE/nano-mipsel" builds/
+
+      - name: Commit and push build
+        uses: stefanzweifel/git-auto-commit-action@v5
         with:
-          name: nano-mipsel
-          path: ${{ env.WORKSPACE }}/nano-mipsel
-          if-no-files-found: error
-          retention-days: 30
+          branch: ${{ github.ref_name }}
+          commit_message: "Add build artifact"
+          file_pattern: "builds/*"
